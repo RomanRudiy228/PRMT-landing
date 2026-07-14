@@ -5,13 +5,29 @@ import { VIDEO_LEFT, VIDEO_RIGHT } from "@/const/assets";
 
 type Side = "left" | "right";
 
+const SEEK_EPS = 1 / 24;
+
+function seekVideo(video: HTMLVideoElement, time: number) {
+  if (!video.duration || video.seeking) return;
+  if (Math.abs(video.currentTime - time) < SEEK_EPS) return;
+  const clamped = Math.min(Math.max(time, 0), video.duration);
+  const fastSeek = (
+    video as HTMLVideoElement & { fastSeek?: (t: number) => void }
+  ).fastSeek;
+  if (typeof fastSeek === "function") {
+    fastSeek.call(video, clamped);
+  } else {
+    video.currentTime = clamped;
+  }
+}
+
 export function DualVideo() {
   const containerRef = useRef<HTMLDivElement>(null);
   const leftRef = useRef<HTMLVideoElement>(null);
   const rightRef = useRef<HTMLVideoElement>(null);
   const cursorXRef = useRef(0);
   const activeSideRef = useRef<Side>("right");
-  const rafRef = useRef<number>(0);
+  const rafRef = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [hiddenByScroll, setHiddenByScroll] = useState(false);
 
@@ -73,12 +89,17 @@ export function DualVideo() {
     const isTouch = coarse || window.innerWidth < 1024;
 
     const showSide = (side: Side) => {
+      // Opacity + z-index only - never display:none (avoids blank blink).
       if (side === "left") {
-        left.style.display = "block";
-        right.style.display = "none";
+        left.style.opacity = "1";
+        left.style.zIndex = "2";
+        right.style.opacity = "0";
+        right.style.zIndex = "1";
       } else {
-        left.style.display = "none";
-        right.style.display = "block";
+        left.style.opacity = "0";
+        left.style.zIndex = "1";
+        right.style.opacity = "1";
+        right.style.zIndex = "2";
       }
       activeSideRef.current = side;
     };
@@ -126,7 +147,7 @@ export function DualVideo() {
       };
     }
 
-    // Desktop scrub by cursor X
+    // Desktop scrub by cursor X — continuous progress, no center snap-to-0.
     left.pause();
     right.pause();
     cursorXRef.current = window.innerWidth / 2;
@@ -139,34 +160,22 @@ export function DualVideo() {
     const scrub = () => {
       const width = window.innerWidth;
       const center = width / 2;
-      const dead = Math.max(30, width * 0.05);
       const x = cursorXRef.current;
+      // Tiny hysteresis only — prevents left/right flicker, never seeks to 0.
+      const hold = 4;
 
-      if (x < center - dead) {
-        showSide("right");
-        const video = right;
-        const range = center - dead;
-        const dist = center - dead - x;
-        const progress = Math.min(1, Math.max(0, dist / range));
-        if (video.duration && !video.seeking) {
-          video.currentTime = progress * video.duration;
-        }
-      } else if (x > center + dead) {
-        showSide("left");
-        const video = left;
-        const range = width - (center + dead);
-        const dist = x - (center + dead);
-        const progress = Math.min(1, Math.max(0, dist / range));
-        if (video.duration && !video.seeking) {
-          video.currentTime = progress * video.duration;
-        }
+      let side = activeSideRef.current;
+      if (x < center - hold) side = "right";
+      else if (x > center + hold) side = "left";
+
+      showSide(side);
+
+      if (side === "right") {
+        const progress = Math.min(1, Math.max(0, (center - x) / center));
+        if (right.duration) seekVideo(right, progress * right.duration);
       } else {
-        const active =
-          activeSideRef.current === "left" ? left : right;
-        if (!active.seeking) {
-          active.currentTime = 0;
-        }
-        showSide(activeSideRef.current);
+        const progress = Math.min(1, Math.max(0, (x - center) / center));
+        if (left.duration) seekVideo(left, progress * left.duration);
       }
 
       rafRef.current = requestAnimationFrame(scrub);
@@ -184,7 +193,7 @@ export function DualVideo() {
     <div
       id="main-canvas"
       ref={containerRef}
-      className="pointer-events-none fixed z-0 overflow-hidden left-0 top-[220px] w-screen h-[calc(100vh-220px)] lg:inset-0 lg:h-full lg:w-full"
+      className="pointer-events-none fixed inset-0 z-0 h-full w-full overflow-hidden"
       style={{
         opacity: loaded ? 1 : 0,
         transition: "opacity 0.3s ease",
@@ -198,7 +207,7 @@ export function DualVideo() {
         playsInline
         preload="auto"
         className="absolute inset-0 h-full w-full object-cover"
-        style={{ display: "none" }}
+        style={{ opacity: 0, zIndex: 1 }}
       />
       <video
         ref={rightRef}
@@ -207,7 +216,7 @@ export function DualVideo() {
         playsInline
         preload="auto"
         className="absolute inset-0 h-full w-full object-cover"
-        style={{ display: "block" }}
+        style={{ opacity: 1, zIndex: 2 }}
       />
     </div>
   );

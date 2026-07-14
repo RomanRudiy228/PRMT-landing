@@ -6,7 +6,6 @@ import {
   useRef,
   useSyncExternalStore,
   type ReactNode,
-  type RefObject,
 } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -44,13 +43,10 @@ function getServerReducedMotion() {
   return false;
 }
 
-type BlackPanelGalleryProps = {
-  spacerRef: RefObject<HTMLDivElement | null>;
-};
-
-export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
+export function BlackPanelGallery() {
   const panelRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const slotsRef = useRef<(HTMLDivElement | null)[]>([]);
   const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
   const maxScrollRef = useRef(0);
   const rafRef = useRef(0);
@@ -63,21 +59,23 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
     getReducedMotion,
     getServerReducedMotion,
   );
-  reduceMotionRef.current = reduceMotion;
+
+  useEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
 
   const cols = getGalleryCols(width);
   const layout = buildLayout(GALLERY_IMAGES.length, cols);
 
   const updateSpacer = useCallback(() => {
     const wrap = wrapRef.current;
-    const spacer =
-      spacerRef.current ?? document.getElementById("scroll-spacer");
-    if (!wrap || !spacer) return;
+    const spacerEl = document.getElementById("scroll-spacer");
+    if (!wrap || !spacerEl) return;
     const vh = window.innerHeight;
     const maxScroll = Math.max(0, wrap.scrollHeight - vh);
     maxScrollRef.current = maxScroll;
-    (spacer as HTMLElement).style.height = `${vh + maxScroll + 2 * vh}px`;
-  }, [spacerRef]);
+    spacerEl.style.height = `${vh + maxScroll + 2 * vh}px`;
+  }, []);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -90,14 +88,13 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
   useGSAP(
     () => {
       const panel = panelRef.current;
-      const spacer =
-        spacerRef.current ?? document.getElementById("scroll-spacer");
-      if (!panel || !spacer) return;
+      const spacerEl = document.getElementById("scroll-spacer");
+      if (!panel || !spacerEl) return;
 
       const mm = gsap.matchMedia();
 
       mm.add("(prefers-reduced-motion: reduce)", () => {
-        // Instantly cover hero — no scrubbed slide.
+        // Instantly cover hero - no scrubbed slide.
         gsap.set(panel, { y: 0, force3D: true });
       });
 
@@ -110,7 +107,7 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
           force3D: true,
           scrollTrigger: {
             id: "black-panel-scrub",
-            trigger: spacer,
+            trigger: spacerEl,
             start: "top top",
             end: () => `+=${window.innerHeight}`,
             scrub: true,
@@ -167,22 +164,27 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
         wrap.style.transform = "translate3d(0, 0, 0)";
       }
 
+      const slots = slotsRef.current;
       const cards = cardsRef.current;
-      for (let i = 0; i < cards.length; i++) {
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
         const card = cards[i];
-        if (!card) continue;
-        const rect = card.getBoundingClientRect();
+        if (!slot || !card) continue;
+        // Measure the unscaled slot so scale + bottom origin don't skew enter vs exit.
+        const rect = slot.getBoundingClientRect();
         const { top, bottom } = rect;
 
         let scale = 0;
         if (bottom > 0 && top < vh) {
           if (reduce) {
-            // In view → full size; no continuous scale loop.
             scale = 1;
           } else {
-            const enter = Math.min(1, (vh - top) / (vh * 0.6));
-            const exit = Math.min(1, bottom / (vh * 0.4));
-            scale = Math.min(enter, exit);
+            // Same linear zone for appear (bottom) and hide (top) — matches
+            // scrolling back up from the page bottom.
+            const zone = vh * 0.5;
+            const fromBottom = Math.min(1, Math.max(0, (vh - top) / zone));
+            const fromTop = Math.min(1, Math.max(0, bottom / zone));
+            scale = Math.min(fromBottom, fromTop);
           }
         }
         card.style.transform = `scale(${scale})`;
@@ -205,6 +207,8 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
         buy.style.transform = reduce
           ? `scale(${progress > 0 ? 1 : 0})`
           : `scale(${progress})`;
+        // Gate interaction until outro is visible.
+        buy.style.pointerEvents = progress > 0.08 ? "auto" : "none";
       }
 
       if (info) {
@@ -237,7 +241,7 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
       window.removeEventListener("resize", debounceRefresh);
       window.clearTimeout(refreshTimer);
     };
-  }, [spacerRef, updateSpacer]);
+  }, [updateSpacer]);
 
   const cells: ReactNode[] = [];
   layout.forEach((row, ri) => {
@@ -257,21 +261,28 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
         <div
           key={`img-${ri}-${ci}-${cell}`}
           ref={(el) => {
-            cardsRef.current[cell] = el;
+            slotsRef.current[cell] = el;
           }}
-          className="bp-card aspect-[2/3] w-full overflow-hidden"
-          style={{
-            transform: "scale(0)",
-            transformOrigin: origin,
-          }}
+          className="aspect-[2/3] w-full"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={GALLERY_IMAGES[cell]}
-            alt=""
-            className="h-full w-full object-cover"
-            draggable={false}
-          />
+          <div
+            ref={(el) => {
+              cardsRef.current[cell] = el;
+            }}
+            className="bp-card h-full w-full overflow-hidden"
+            style={{
+              transform: "scale(0)",
+              transformOrigin: origin,
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={GALLERY_IMAGES[cell]}
+              alt=""
+              className="h-full w-full object-cover"
+              draggable={false}
+            />
+          </div>
         </div>,
       );
     });
@@ -289,7 +300,7 @@ export function BlackPanelGallery({ spacerRef }: BlackPanelGalleryProps) {
         style={{ paddingTop: "min(400px, 40vh)" }}
       >
         <div
-          className="grid w-full gap-0"
+          className="grid w-full gap-3 px-3 sm:gap-4 sm:px-4 lg:gap-5 lg:px-6"
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
         >
           {cells}

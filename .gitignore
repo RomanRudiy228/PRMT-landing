@@ -43,3 +43,6 @@ next-env.d.ts
 # editor / agent
 .cursor/
 .agents/
+
+CLAUDE.md
+AGENTS.md

@@ -8,7 +8,7 @@ export function Caption() {
 
   return (
     <motion.p
-      className="pointer-events-none fixed z-20 mix-blend-exclusion font-[family-name:var(--font-inter-tight)] font-medium text-[12px] leading-[140%] tracking-[-0.04em] text-white left-4 top-[118px] w-[calc(100vw-32px)] sm:left-8 sm:top-[180px] sm:w-[calc(50vw-48px)] lg:top-[244px] lg:w-[692px]"
+      className="pointer-events-none fixed z-20 mix-blend-exclusion font-[family-name:var(--font-inter-tight)] font-medium text-[22px] leading-[140%] tracking-[-0.04em] text-pretty text-white left-4 top-[100px] w-[calc(100vw-32px)] max-w-[42ch] sm:left-8 sm:top-[110px] sm:w-[calc(50vw-48px)] lg:top-[244px] lg:w-[692px] lg:max-w-none"
       initial={reduce ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={
